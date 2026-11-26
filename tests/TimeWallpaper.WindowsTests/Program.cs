@@ -22,6 +22,12 @@ internal static class Program
         var directory = Directory.CreateTempSubdirectory("TimeWallpaper-tests-");
         try
         {
+            if (args is ["--window-smoke"])
+            {
+                RunWindowSmoke(directory.FullName);
+                return;
+            }
+
             Run(directory.FullName);
             RunDailyScenes(Directory.CreateDirectory(Path.Combine(directory.FullName, "daily")).FullName);
             RunAnimatedRules(Directory.CreateDirectory(Path.Combine(directory.FullName, "animated")).FullName);
@@ -32,6 +38,36 @@ internal static class Program
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    private static void RunWindowSmoke(string directory)
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources["PrimaryButton"] = new Style(typeof(Button));
+        app.Resources["Card"] = new Style(typeof(Border));
+        var store = new SettingsStore(directory);
+        using var scheduler = new WallpaperScheduler(store, () => new TestWallpaper());
+        var first = new MainWindow(store, scheduler) { AllowClose = true, ShowActivated = false, ShowInTaskbar = false };
+        first.Show();
+        first.Width = 760;
+        first.Height = 470;
+        Pump(TimeSpan.FromMilliseconds(500));
+        first.Close();
+
+        var restored = new SettingsStore(directory);
+        restored.Load();
+        using var reopenedScheduler = new WallpaperScheduler(restored, () => new TestWallpaper());
+        var second = new MainWindow(restored, reopenedScheduler) { AllowClose = true, ShowActivated = false, ShowInTaskbar = false };
+        second.Show();
+        Pump(TimeSpan.FromMilliseconds(100));
+        Check("Окно открывается с сохранённой шириной и высотой",
+            Math.Abs(second.ActualWidth - 760) < 2 && Math.Abs(second.ActualHeight - 470) < 2);
+        var effects = (Button)second.FindName("DecorationsButton");
+        var bottom = effects.TranslatePoint(new Point(effects.ActualWidth, effects.ActualHeight), second);
+        Check("Кнопка эффектов видна сразу даже в небольшом окне",
+            effects.IsVisible && bottom.X <= second.ActualWidth && bottom.Y < 145);
+        second.Close();
+        app.Shutdown();
     }
 
     private static void Run(string directory)
@@ -46,12 +82,14 @@ internal static class Program
         var store = new SettingsStore(directory);
         var decorations = new DecorationOptions(Clock: true, Date: true, NextChange: true,
             Effect: DecorationEffect.Snow, MonitorId: "B");
+        var windowSize = new WindowSize(1040, 810, Maximized: true);
         store.Save(Settings.Empty() with
         {
             Rules = [folderRule, fileRule],
             Dark = true,
             Decorations = decorations,
-            AutoUpdates = false
+            AutoUpdates = false,
+            MainWindowSize = windowSize
         });
 
         var desktop = new TestWallpaper();
@@ -74,6 +112,8 @@ internal static class Program
             && store.Current.Rules.SequenceEqual([folderRule, fileRule]) && store.Current.Choices[folderRule.Id].Path == chosen);
         Check("Виджеты, эффект и настройка обновлений сохраняются после перезапуска",
             store.Current.Decorations == decorations && !store.Current.AutoUpdates);
+        Check("Размер окна и развёрнутое состояние сохраняются после перезапуска",
+            store.Current.MainWindowSize == windowSize);
         scheduler = new WallpaperScheduler(store, () => desktop);
         scheduler.Check();
         Check("Запуск применяет ту же случайную картинку", desktop.Applied["A"] == chosen);

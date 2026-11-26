@@ -11,6 +11,10 @@ namespace TimeWallpaper;
 
 internal sealed record ImageChoice(DateTime Start, string Folder, string Path);
 internal sealed record DailySceneChoice(DateOnly Day, string Folder);
+internal sealed record WindowSize(double Width, double Height, bool Maximized = false)
+{
+    public bool IsValid => double.IsFinite(Width) && double.IsFinite(Height) && Width > 0 && Height > 0;
+}
 internal sealed record Settings(
     List<Rule> Rules,
     bool Dark,
@@ -20,6 +24,7 @@ internal sealed record Settings(
     public Dictionary<string, DailySceneChoice> DailyScenes { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public DecorationOptions Decorations { get; init; } = new();
     public bool AutoUpdates { get; init; } = true;
+    public WindowSize? MainWindowSize { get; init; }
 
     public static Settings Empty() => new([], false, [], new(Schedule.MonitorIds));
 }

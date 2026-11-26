@@ -8,6 +8,7 @@ using System.Security;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using TimeWallpaper.Core;
 
 namespace TimeWallpaper;
@@ -31,6 +32,7 @@ public partial class MainWindow : Window
 
     private readonly SettingsStore store;
     private readonly WallpaperScheduler scheduler;
+    private readonly DispatcherTimer saveWindowSizeTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private Display[] monitors = [];
     private bool refreshing;
     private bool restoringOptions = true;
@@ -49,8 +51,15 @@ public partial class MainWindow : Window
         this.store = store;
         this.scheduler = scheduler;
         InitializeComponent();
-        MaxHeight = SystemParameters.WorkArea.Height;
-        MaxWidth = SystemParameters.WorkArea.Width;
+        MaxHeight = Math.Max(MinHeight, SystemParameters.WorkArea.Height);
+        MaxWidth = Math.Max(MinWidth, SystemParameters.WorkArea.Width);
+        if (store.Current.MainWindowSize is { IsValid: true } saved)
+        {
+            Width = Math.Clamp(saved.Width, MinWidth, MaxWidth);
+            Height = Math.Clamp(saved.Height, MinHeight, MaxHeight);
+            if (saved.Maximized)
+                WindowState = WindowState.Maximized;
+        }
         DayBox.ItemsSource = Days;
         DayBox.SelectedItem = Days.Single(day => day.Day == DateTime.Today.DayOfWeek);
         ThemeBox.IsChecked = store.Current.Dark;
@@ -68,7 +77,13 @@ public partial class MainWindow : Window
 
         scheduler.Changed += Refresh;
         IsVisibleChanged += (_, _) => PreviewVisibilityChanged();
-        StateChanged += (_, _) => PreviewVisibilityChanged();
+        StateChanged += (_, _) =>
+        {
+            PreviewVisibilityChanged();
+            QueueWindowSizeSave();
+        };
+        SizeChanged += (_, _) => QueueWindowSizeSave();
+        saveWindowSizeTimer.Tick += (_, _) => SaveWindowSize();
         Refresh();
     }
 
@@ -433,10 +448,42 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        SaveWindowSize();
         if (AllowClose)
             return;
         e.Cancel = true;
         Hide();
+    }
+
+    private void QueueWindowSizeSave()
+    {
+        if (!IsLoaded || !IsVisible || WindowState == WindowState.Minimized)
+            return;
+        saveWindowSizeTimer.Stop();
+        saveWindowSizeTimer.Start();
+    }
+
+    private void SaveWindowSize()
+    {
+        saveWindowSizeTimer.Stop();
+        if (!IsLoaded || !IsVisible || WindowState == WindowState.Minimized || store.Problem != null)
+            return;
+
+        var maximized = WindowState == WindowState.Maximized;
+        var size = maximized
+            ? new WindowSize(RestoreBounds.Width, RestoreBounds.Height, Maximized: true)
+            : new WindowSize(ActualWidth, ActualHeight);
+        if (!size.IsValid || store.Current.MainWindowSize == size)
+            return;
+
+        try
+        {
+            store.Save(store.Current with { MainWindowSize = size });
+        }
+        catch (Exception ex) when (IsStorageError(ex))
+        {
+            StatusText.Text = "Не удалось сохранить размер окна.";
+        }
     }
 
     private void ApplyNow(object sender, RoutedEventArgs e)
