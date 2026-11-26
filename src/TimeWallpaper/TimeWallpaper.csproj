@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WPF needs manifest DPI awareness before either framework creates a window. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <Version>2.2.0</Version>
+    <Product>WallpaperMaster</Product>
+    <Description>WallpaperMaster</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TimeWallpaper.Core/TimeWallpaper.Core.csproj" />
+    <InternalsVisibleTo Include="TimeWallpaper.WindowsTests" />
+  </ItemGroup>
+</Project>

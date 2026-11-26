@@ -1,0 +1,7 @@
+**/bin/
+**/obj/
+artifacts/
+.vs/
+mine-wallpaper-times.html
+wallpaper-questionnaire.html
+wallpaper-follow-up.html

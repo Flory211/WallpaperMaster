@@ -1,0 +1,48 @@
+name: Publish Windows release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Check tag and run tests
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content -Raw src/TimeWallpaper/TimeWallpaper.csproj)).Project.PropertyGroup.Version
+          if ($env:GITHUB_REF_NAME -ne "v$version" -or $version -notmatch '^\d+\.\d+\.\d+$') {
+              throw "Release tag must match the application version."
+          }
+          dotnet build TimeWallpaper.sln -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project tests/TimeWallpaper.Tests -c Release --no-build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project tests/TimeWallpaper.WindowsTests -c Release --no-build
+          exit $LASTEXITCODE
+      - name: Build MSI
+        shell: powershell
+        run: ./installer/Build-Installer.ps1
+      - name: Publish installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $msi = "artifacts/WallpaperMaster-$version-win-x64.msi"
+          if (!(Test-Path -LiteralPath $msi -PathType Leaf)) { throw "Missing installer: $msi" }
+          gh release create $env:GITHUB_REF_NAME $msi --verify-tag --title "WallpaperMaster $version" --generate-notes --latest
+          exit $LASTEXITCODE
