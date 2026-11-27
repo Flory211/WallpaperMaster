@@ -31,6 +31,7 @@ internal static class Program
             Run(directory.FullName);
             RunDailyScenes(Directory.CreateDirectory(Path.Combine(directory.FullName, "daily")).FullName);
             RunAnimatedRules(Directory.CreateDirectory(Path.Combine(directory.FullName, "animated")).FullName);
+            RunWidgetTests(Directory.CreateDirectory(Path.Combine(directory.FullName, "widgets")).FullName);
             ReleaseUpdateTests.Run().GetAwaiter().GetResult();
             Console.WriteLine("OK  Проверка релизов и целостности пакета обновления");
         }
@@ -38,6 +39,77 @@ internal static class Program
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    private static void RunWidgetTests(string directory)
+    {
+        var portrait = WriteImage(directory, "Фото.png", 100);
+        var monochrome = BitmapSource.Create(2, 1, 96, 96, PixelFormats.Bgra32, null,
+            new byte[] { 0, 0, 0, 255, 255, 255, 255, 255 }, 8);
+        var backdrop = new WidgetBackdrop();
+        backdrop.Prepare(new WallpaperBackdropInfo(null, WallpaperPosition.Stretch, Colors.Black, monochrome),
+            new DisplayBounds(0, 0, 1920, 1080), Rect.Empty);
+        var darkRegion = backdrop.Luminance(new Rect(0, 0, 0.45, 1));
+        var lightRegion = backdrop.Luminance(new Rect(0.55, 0, 0.45, 1));
+        Check("Автоконтраст выбирает белый текст над чёрными пикселями и чёрный над белыми",
+            WidgetBackdrop.LightText(darkRegion) && !WidgetBackdrop.LightText(lightRegion));
+        Check("Автоконтраст сохраняет текущий цвет рядом с порогом яркости",
+            WidgetBackdrop.LightText(0.18, previous: true) && !WidgetBackdrop.LightText(0.18, previous: false));
+
+        var kinds = Enum.GetValues<WidgetKind>();
+        Check("В библиотеке 20 виджетов, у каждого пять подписанных вариантов",
+            kinds.Length == 20 && kinds.All(kind => WidgetCatalog.Variants(kind).Distinct().Count() == 5));
+        var styleHashes = new Dictionary<WidgetKind, int>();
+        foreach (var kind in kinds)
+        {
+            var item = new WidgetItem(Guid.NewGuid(), kind);
+            var now = new DateTime(2026, 11, 27, 14, 31, 0);
+            var view = new WidgetCard();
+            var reading = new WidgetReading("За минуту", "Оставшееся время", 0.55,
+                [0.3, 0.8, 0.15], ["23:00  Первый", "09:00  Второй", "Третья строка"], portrait, [portrait]);
+            var hashes = new HashSet<string>();
+            for (var variant = 0; variant < 5; variant++)
+            {
+                view.Update(item with { Variant = variant }, reading, darkRegion, now);
+                var size = new Size(WidgetCard.BaseWidth, WidgetCard.BaseHeight);
+                view.Measure(size);
+                view.Arrange(new Rect(size));
+                view.UpdateLayout();
+                var render = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
+                render.Render(view);
+                var pixels = new byte[(int)(size.Width * size.Height * 4)];
+                render.CopyPixels(pixels, (int)size.Width * 4, 0);
+                hashes.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pixels)));
+            }
+            styleHashes[kind] = hashes.Count;
+        }
+        Check("Все 100 вариантов отрисованы, пять вариантов каждого виджета различаются",
+            styleHashes.Values.All(count => count == 5));
+        foreach (var pair in styleHashes.Where(pair => pair.Value != 5))
+            Console.WriteLine($"Совпавшие варианты: {pair.Key}, уникальных {pair.Value}");
+
+        using var data = new WidgetData();
+        var invalidDate = new WidgetItem(Guid.NewGuid(), WidgetKind.Countdown) { Content = "0001-01-01 +07:00" };
+        Check("Недопустимая дата в виджете не прерывает обновление",
+            data.Read(invalidDate, DateTime.Now, null).Value == "—");
+
+        var settings = new SettingsStore(directory);
+        var expected = new WidgetItem(Guid.NewGuid(), WidgetKind.Note)
+        {
+            Variant = 4, X = .32, Y = .74, Scale = 1.3, Opacity = .8, Color = "#A73CC8",
+            Tone = WidgetTone.Dark, Content = "Важное дело"
+        };
+        settings.Save(Settings.Empty() with { Decorations = new DecorationOptions(Effect: DecorationEffect.Sakura)
+        {
+            Widgets = [expected], EffectColor = "#D46C96", EffectDensity = .8, EffectSpeed = 1.5
+        } });
+        var reloaded = new SettingsStore(directory);
+        reloaded.Load();
+        Check("Положение, размер, цвет и стиль сохраняются вместе с параметрами эффекта",
+            reloaded.Problem == null && reloaded.Current.Decorations.Widgets.Single() == expected
+            && reloaded.Current.Decorations.Effect == DecorationEffect.Sakura
+            && reloaded.Current.Decorations.EffectColor == "#D46C96"
+            && reloaded.Current.Decorations.EffectDensity == .8 && reloaded.Current.Decorations.EffectSpeed == 1.5);
     }
 
     private static void RunWindowSmoke(string directory)
@@ -111,7 +183,9 @@ internal static class Program
         Check("После перезапуска сохранились тема, правила и выбор", store.Current.Dark
             && store.Current.Rules.SequenceEqual([folderRule, fileRule]) && store.Current.Choices[folderRule.Id].Path == chosen);
         Check("Виджеты, эффект и настройка обновлений сохраняются после перезапуска",
-            store.Current.Decorations == decorations && !store.Current.AutoUpdates);
+            store.Current.Decorations.Widgets.Count == 0
+            && store.Current.Decorations with { Widgets = decorations.Widgets } == decorations
+            && !store.Current.AutoUpdates);
         Check("Размер окна и развёрнутое состояние сохраняются после перезапуска",
             store.Current.MainWindowSize == windowSize);
         scheduler = new WallpaperScheduler(store, () => desktop);
@@ -339,6 +413,8 @@ internal static class Program
         Pump(TimeSpan.FromMilliseconds(450));
         Check("Реальный GIF на слое рабочего стола меняет кадры",
             !failed && animations.IsPlaying(testArea, gif) && !first.SequenceEqual(Pixels()));
+        Check("Автоконтраст получает цветные пиксели работающего GIF",
+            HasColor(animations.SampleFrame(testArea.Id)));
 
         animations.Play(testArea, video, () => failed = true);
         var media = PresentationSource.CurrentSources.OfType<HwndSource>()
@@ -356,8 +432,20 @@ internal static class Program
         }
         Check("Реальный MP4 на слое рабочего стола зациклен и без звука",
             !failed && media.NaturalVideoWidth > 0 && looped && media.IsMuted && animations.IsPlaying(testArea, video));
+        Check("Автоконтраст получает цветные пиксели работающего MP4",
+            HasColor(animations.SampleFrame(testArea.Id)));
         animations.Stop(testArea.Id);
         Check("Временное окно обоев освобождено", !animations.IsPlaying(testArea, video));
+
+        static bool HasColor(BitmapSource? frame)
+        {
+            if (frame == null)
+                return false;
+            var pixels = new byte[frame.PixelWidth * frame.PixelHeight * 4];
+            frame.CopyPixels(pixels, frame.PixelWidth * 4, 0);
+            return Enumerable.Range(0, pixels.Length / 4)
+                .Any(i => pixels[i * 4] != pixels[i * 4 + 1] || pixels[i * 4 + 1] != pixels[i * 4 + 2]);
+        }
     }
 
     private static void Pump(TimeSpan duration)

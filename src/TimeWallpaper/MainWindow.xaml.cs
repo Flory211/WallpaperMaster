@@ -381,7 +381,8 @@ public partial class MainWindow : Window
 
     private void EditDecorations(object sender, RoutedEventArgs e)
     {
-        var dialog = new DecorationWindow(store.Current.Decorations, scheduler.Displays) { Owner = this };
+        var dialog = new DecorationWindow(store.Current.Decorations, scheduler.Displays,
+            display => scheduler.Backdrop(display, sampleFrame: false)?.Path) { Owner = this };
         if (dialog.ShowDialog() != true)
             return;
         try

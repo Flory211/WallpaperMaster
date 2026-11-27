@@ -9,7 +9,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- WPF needs manifest DPI awareness before either framework creates a window. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
-    <Version>2.2.1</Version>
+    <Version>2.3.0</Version>
     <Product>WallpaperMaster</Product>
     <Description>WallpaperMaster</Description>
   </PropertyGroup>

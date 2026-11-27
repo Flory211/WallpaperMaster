@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Windows.Media;
 
 namespace TimeWallpaper;
 
@@ -39,6 +40,15 @@ internal sealed class Wallpaper : IWallpaper
 
     public void Set(string monitorId, string path) => api.SetWallpaper(monitorId, path);
 
+    internal WallpaperBackdropInfo GetBackdrop(string monitorId)
+    {
+        api.GetWallpaper(monitorId, out var path);
+        api.GetBackgroundColor(out var color);
+        api.GetPosition(out var position);
+        return new WallpaperBackdropInfo(string.IsNullOrEmpty(path) ? null : path, position,
+            Color.FromRgb((byte)color, (byte)(color >> 8), (byte)(color >> 16)));
+    }
+
     public void Dispose() => Marshal.FinalReleaseComObject(api);
 
     // Keep exactly the order of the first five entries of the Windows COM interface.
@@ -50,6 +60,10 @@ internal sealed class Wallpaper : IWallpaper
         void GetMonitorDevicePathAt(uint monitorIndex, [MarshalAs(UnmanagedType.LPWStr)] out string monitorId);
         void GetMonitorDevicePathCount(out uint count);
         [PreserveSig] int GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string monitorId, out Rect displayRect);
+        void SetBackgroundColor(uint color);
+        void GetBackgroundColor(out uint color);
+        void SetPosition(WallpaperPosition position);
+        void GetPosition(out WallpaperPosition position);
     }
 
     [StructLayout(LayoutKind.Sequential)]

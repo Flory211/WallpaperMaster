@@ -111,7 +111,7 @@ public partial class App : Application
     {
         if (store is null || scheduler is null)
             return;
-        decorations.Update(store.Current.Decorations, scheduler.Displays, store.Current.Rules, DateTime.Now);
+        decorations.Update(store.Current.Decorations, scheduler.Displays, store.Current.Rules, DateTime.Now, scheduler.Backdrop);
         window?.ShowDecorationProblem(decorations.Problem);
     }
 

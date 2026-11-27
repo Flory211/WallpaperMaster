@@ -22,6 +22,24 @@ internal sealed class WallpaperScheduler(SettingsStore store, Func<IWallpaper>? 
     public string? Problem { get; private set; }
     public event Action? Changed;
 
+    internal WallpaperBackdropInfo? Backdrop(Display display, bool sampleFrame)
+    {
+        if (applied.TryGetValue(display.Id, out var current) && WallpaperFiles.IsAnimated(current.Path)
+            && animations.IsPlaying(display, current.Path))
+            return new WallpaperBackdropInfo(current.Path, WallpaperPosition.Stretch, System.Windows.Media.Colors.Black,
+                sampleFrame ? animations.SampleFrame(display.Id) : null);
+
+        try
+        {
+            using var wallpaper = new Wallpaper();
+            return wallpaper.GetBackdrop(display.Id);
+        }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     public void Check(bool force = false)
     {
         var now = clock?.Invoke() ?? DateTime.Now;

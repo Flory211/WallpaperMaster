@@ -58,6 +58,12 @@ internal sealed class SettingsStore(string? directory = null)
                 || data.Rules.Select(rule => rule.Id).Distinct().Count() != data.Rules.Count
                 || Schedule.Conflicts(data.Rules).Count != 0
                 || data.Decorations is null || !Enum.IsDefined(data.Decorations.Effect)
+                || data.Decorations.Widgets is not { Count: <= 30 } widgets
+                || widgets.Any(widget => widget == null || !widget.IsValid)
+                || widgets.Select(widget => widget.Id).Distinct().Count() != widgets.Count
+                || (data.Decorations.EffectColor != null && !WidgetColors.IsHex(data.Decorations.EffectColor))
+                || !(data.Decorations.EffectDensity is >= 0.25 and <= 2)
+                || !(data.Decorations.EffectSpeed is >= 0.25 and <= 2)
                 || data.DailyScenes is null || data.DailyScenes.Any(pair => !Path.IsPathFullyQualified(pair.Key)
                     || pair.Value is null || string.IsNullOrWhiteSpace(pair.Value.Folder)
                     || !Path.IsPathFullyQualified(pair.Value.Folder))

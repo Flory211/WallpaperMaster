@@ -4,6 +4,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using TimeWallpaper.Core;
 
 namespace TimeWallpaper;
@@ -13,6 +15,7 @@ internal interface IAnimatedWallpaper : IDisposable
     bool IsPlaying(Display display, string path);
     void Play(Display display, string path, Action failed);
     void Stop(string id);
+    BitmapSource? SampleFrame(string id) => null;
 }
 
 internal sealed class DesktopAnimations : IAnimatedWallpaper
@@ -77,11 +80,55 @@ internal sealed class DesktopAnimations : IAnimatedWallpaper
         }
     }
 
+    public BitmapSource? SampleFrame(string id)
+    {
+        if (!players.TryGetValue(id, out var player) || player.Window.IsDisposed || !player.Media.View.IsVisible)
+            return null;
+        var view = player.Media.View;
+        if (view.ActualWidth <= 0 || view.ActualHeight <= 0)
+            return null;
+        try
+        {
+            if (WallpaperFiles.IsVideo(player.Path))
+            {
+                var width = player.Bounds.Width;
+                var height = player.Bounds.Height;
+                using var image = new System.Drawing.Bitmap(width, height);
+                using var graphics = System.Drawing.Graphics.FromImage(image);
+                var dc = graphics.GetHdc();
+                bool printed;
+                // WPF's off-screen renderer omits MediaElement; ask Windows to render our own video window.
+                try { printed = PrintWindow(player.Window.Handle, dc, 3); } // PW_CLIENTONLY | PW_RENDERFULLCONTENT
+                finally { graphics.ReleaseHdc(dc); }
+                if (!printed)
+                    return null;
+                using var small = new System.Drawing.Bitmap(image, 96, 54);
+                using var stream = new MemoryStream();
+                small.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+                stream.Position = 0;
+                return BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            }
+            var drawing = new DrawingVisual();
+            using (var context = drawing.RenderOpen())
+                context.DrawRectangle(new VisualBrush(view), null, new Rect(0, 0, 96, 54));
+            var bitmap = new RenderTargetBitmap(96, 54, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(drawing);
+            return bitmap;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or ExternalException)
+        {
+            return null;
+        }
+    }
+
     public void Dispose()
     {
         foreach (var id in new List<string>(players.Keys))
             Stop(id);
     }
+
+    [DllImport("user32.dll")]
+    private static extern bool PrintWindow(nint window, nint dc, uint flags);
 }
 
 internal static class DesktopLayer
